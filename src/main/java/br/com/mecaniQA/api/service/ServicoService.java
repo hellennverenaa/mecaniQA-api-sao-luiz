@@ -7,30 +7,41 @@ import br.com.mecaniQA.api.exception.RecursoNaoEncontradoException;
 import br.com.mecaniQA.api.mapper.ServicoMapper;
 import br.com.mecaniQA.api.model.Servico;
 import br.com.mecaniQA.api.repository.ServicoRepository;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
 
+@Service
 public class ServicoService {
 
-    private final ServicoRepository repository = ServicoRepository.getInstance();
+    private final ServicoRepository repository;
+    private final ServicoMapper mapper;
 
+    public ServicoService(ServicoRepository repository, ServicoMapper mapper) {
+        this.repository = repository;
+        this.mapper = mapper;
+    }
+
+    @Transactional
     public ServicoResponseDTO cadastrar(ServicoRequestDTO dto) {
         validar(dto);
-        Servico servico = ServicoMapper.toModel(null, dto, LocalDateTime.now());
-        return ServicoMapper.toResponse(repository.save(servico));
+        Servico servico = mapper.toModel(null, dto, LocalDateTime.now());
+        return mapper.toResponse(repository.save(servico));
     }
 
     public List<ServicoResponseDTO> listar() {
-        return repository.findAll().stream().map(ServicoMapper::toResponse).toList();
+        return repository.findAllByOrderByCodigoAsc().stream().map(mapper::toResponse).toList();
     }
 
     public ServicoResponseDTO buscarPorCodigo(Long codigo) {
         Servico servico = repository.findById(codigo)
                 .orElseThrow(() -> new RecursoNaoEncontradoException("Serviço não encontrado"));
-        return ServicoMapper.toResponse(servico);
+        return mapper.toResponse(servico);
     }
 
+    @Transactional
     public ServicoResponseDTO atualizar(Long codigo, ServicoRequestDTO dto) {
         validar(dto);
         Servico servico = repository.findById(codigo)
@@ -41,9 +52,10 @@ public class ServicoService {
         servico.setCustoTabelado(dto.getCustoTabelado());
         servico.setDataAtualizacao(LocalDateTime.now());
 
-        return ServicoMapper.toResponse(repository.update(servico));
+        return mapper.toResponse(repository.save(servico));
     }
 
+    @Transactional
     public void excluir(Long codigo) {
         if (!repository.existsById(codigo)) {
             throw new RecursoNaoEncontradoException("Serviço não encontrado");
