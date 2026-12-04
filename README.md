@@ -1,57 +1,52 @@
-# MecaniQA — API (OAT 1, OAT 2 e OAT 3)
+# MecaniQA — API (OAT 1, OAT 2, OAT 3 e OAT 4)
 
 > **Equipe:** São Luiz  
 > **Disciplina:** Desenvolvimento Web Orientado a Objetos (UniFTC)  
-> **Professor / Avaliador:** Prof. Lucas Almeida Silva (`lasilva`)  
-> **Prazo do Entregável Técnico da OAT 3:** 25/10/2026<br>
-> **Prazo da Apresentação da OAT 3:** até 18/11/2026
+> **Professor / Avaliador:** Prof. Lucas Almeida Silva (`lasilva`)
 
 ---
 
 ## Sobre o Projeto
 
-A **MecâniQA API** é uma solução de backend desenvolvida com **Java e Spring Boot** para o gerenciamento de catálogos de autopeças e tabelas de serviços automotivos.
+A **MecâniQA API** é uma solução de backend desenvolvida com **Java 21 e Spring Boot** para o gerenciamento de catálogos de autopeças, tabelas de serviços automotivos, pedidos de peças e ordens de serviço.
 
-Na **OAT 1**, os registros eram armazenados em memória. Na **OAT 2**, foram acrescentados os fluxos de ordens de serviço e pedidos de peças. Na **OAT 3**, a persistência passou a utilizar **MySQL com JDBC nativo e SQL manual**, mantendo os modelos, os DTOs e os endpoints das etapas anteriores.
+### Evolução Arquitetural por Etapa (OATs)
 
----
-
-## Histórico da OAT 1 — Restrições Arquiteturais e Decisões de Engenharia
-
-- **Persistência em memória na OAT 1:** A primeira entrega não utilizava banco de dados físico. Esse comportamento foi substituído pela persistência MySQL na OAT 3.
-- **Isolamento de Injeção de Dependência:** Proibido o uso de `@Autowired`, `@Component` ou `@Repository` gerenciados pelo framework Spring nos repositórios.
-- **Padrão de Projeto Singleton Manual:** Classes de repositório (`PecaRepository` e `ServicoRepository`) implementadas com construtor `private`, atributo `private static NomeRepository INSTANCE` e método de acesso global `public static synchronized NomeRepository getInstance()`.
-- **Controle de Concorrência (Thread-Safety):** Métodos de escrita, geração sequencial de identificadores e mutação de listas internas utilizam o modificador `synchronized`.
-- **Semântica REST com `ResponseEntity`:** Todos os métodos dos controladores manipulam explicitamente os códigos de status HTTP (`201 Created`, `200 OK`, `204 No Content` e `404 Not Found`).
-- **Isolamento de Entrada com DTOs:** Uso de `PecaRequestDTO` e `ServicoRequestDTO` para receber dados externos sem expor atributos de controle gerados pela aplicação (`codigo`, `dataCadastro`, `dataCriacao` e `dataAtualizacao`).
+- **OAT 1:** Implementação inicial dos módulos de **Peças** e **Serviços** com persistência em memória, Singletons manuais nos repositórios e DTOs de entrada/saída.
+- **OAT 2:** Acréscimo dos fluxos de **Pedidos de Peças** (com itens) e **Ordens de Serviço**, mantendo a separação em camadas.
+- **OAT 3:** Substituição da persistência em memória por **MySQL com JDBC nativo e SQL manual**, estruturado no script [`sql/mecaniqa.sql`](sql/mecaniqa.sql).
+- **OAT 4 (atual):** Migração do JDBC puro para **Spring Data JPA** e **Injeção de Dependências do Spring Boot**, com controle transacional (`@Transactional`) na camada de serviço e tratamento global de exceções (`@RestControllerAdvice`), preservando integralmente os contratos REST (rotas, DTOs e Status HTTP) das etapas anteriores.
 
 ---
 
-## Persistência na OAT 3
+## Arquitetura e Persistência na OAT 4
 
-- Banco de dados: **MySQL**, com criação das cinco tabelas em `sql/mecaniqa.sql`.
-- Acesso aos dados: **JDBC nativo**, com comandos SQL escritos manualmente e interface `Repository<T, ID>` fornecida pelo professor.
-- Os Controllers chamam a camada Service; as operações SQL ficam nos Repositories.
-- A aplicação lê `DB_URL`, `DB_USER` e `DB_PASSWORD` das variáveis de ambiente. As credenciais não devem ser versionadas.
+- **Stack principal:** Java 21, Spring Boot 4.1.0 (`spring-boot-starter-webmvc` e `spring-boot-starter-data-jpa`), MySQL Connector/J e Gradle Wrapper.
+- **Banco de dados:** **MySQL**, com cinco tabelas definidas em [`sql/mecaniqa.sql`](sql/mecaniqa.sql):
+  - `pecas` → entidade `Peca` (`@Enumerated(EnumType.STRING)` em `categoria`)
+  - `servicos` → entidade `Servico`
+  - `pedidos_pecas` → entidade `PedidoPecas` (`@OneToMany` com `cascade = CascadeType.ALL` e `orphanRemoval = true`)
+  - `itens_pedido_peca` → entidade `ItemPedidoPeca` (`@ManyToOne` para `PedidoPecas` e `Peca`)
+  - `ordens_servico` → entidade `OrdemServico`
+- **Repositórios Spring Data JPA:** interfaces `@Repository` estendendo `JpaRepository<T, Long>` (`PecaRepository`, `ServicoRepository`, `PedidoPecasRepository` com `LEFT JOIN FETCH` em JPQL para evitar `LazyInitializationException`, e `OrdemServicoRepository`).
+- **Camadas gerenciadas pelo Spring (DI via construtor):**
+  - **Controllers (`@RestController`):** delegam exclusivamente aos respectivos Services, sem blocos `try/catch` locais.
+  - **Services (`@Service`):** concentram regras de negócio, validações e delimitação transacional com `@Transactional` nos métodos de escrita.
+  - **Mappers (`@Component`):** realizam a conversão entre entidades JPA e DTOs sem expor entidades diretamente na API.
+- **Tratamento Global de Exceções:** [`GlobalExceptionHandler`](src/main/java/br/com/mecaniQA/api/exception/GlobalExceptionHandler.java) (`@RestControllerAdvice`) padroniza respostas de erro com `ErroResponseDTO`:
+  - `400 Bad Request` — `DadosInvalidosException`
+  - `404 Not Found` — `RecursoNaoEncontradoException`
+  - `409 Conflict` — `DataIntegrityViolationException`
+  - `500 Internal Server Error` — exceções inesperadas
 
-### Configuração local
+---
 
-1. Inicie o MySQL e execute `sql/mecaniqa.sql` para criar o banco e suas tabelas.
-2. **Somente se o banco já tiver sido criado com a chave composta antiga**, execute uma vez `sql/migracao-itens-pedido-peca.sql`. A migração permite adicionar a mesma peça mais de uma vez ao pedido, como na OAT 2. Não execute essa migração em uma instalação nova, que já usa o script atualizado.
-3. Configure as variáveis de ambiente com os dados do seu MySQL e execute `./gradlew bootRun`.
+## Histórico — Decisões das Etapas Anteriores (OAT 1 a OAT 3)
 
-```bash
-export DB_URL='jdbc:mysql://127.0.0.1:3306/mecaniqa'
-export DB_USER='usuario_do_mysql'
-export DB_PASSWORD='senha_local'
-./gradlew bootRun
-```
+- **OAT 1 (em memória):** Repositórios sem gerenciamento do Spring, implementados com Singleton manual (`getInstance()`) e controle de concorrência com `synchronized`, além de isolamento de entrada/saída por DTOs.
+- **OAT 3 (JDBC puro):** Acesso ao MySQL com `Connection`, `PreparedStatement`, `ResultSet`, `ConexaoMySql`, `Repository<T, ID>` e `*ResultSetMapper`, substituídos na OAT 4 por Spring Data JPA e beans gerenciados pelo Spring.
 
-### Testes automatizados
-
-Execute `./gradlew test` (`.\gradlew.bat test` no Windows). Com Docker disponível,
-o Testcontainers inicia um MySQL temporário e executa o CRUD completo dos repositórios.
-Sem Docker, os testes unitários são executados e somente a integração MySQL é ignorada.
+---
 
 ## Diagrama de Classes UML
 
@@ -66,27 +61,42 @@ Arquivos de especificação:
 
 ---
 
-## Mapeamento de Endpoints (User Stories US01 a US08)
+## Mapeamento de Endpoints
 
 ### Catálogo de Peças (`/api/pecas`)
 
-| Método   | Endpoint              |            Status HTTP             | Descrição / User Story                                   |
-| :------- | :-------------------- | :--------------------------------: | :------------------------------------------------------- |
-| `POST`   | `/api/pecas`          |           `201 Created`            | **US01:** Cadastrar nova peça com categoria vinculada    |
-| `GET`    | `/api/pecas`          |              `200 OK`              | **US02:** Listar todas as peças cadastradas              |
-| `GET`    | `/api/pecas/{codigo}` |     `200 OK` / `404 Not Found`     | **US02:** Buscar peça pelo código identificador          |
-| `PUT`    | `/api/pecas/{codigo}` |     `200 OK` / `404 Not Found`     | **US03:** Atualizar dados, estoques e preços de uma peça |
-| `DELETE` | `/api/pecas/{codigo}` | `204 No Content` / `404 Not Found` | **US04:** Excluir registro de peça do catálogo           |
+| Método   | Endpoint              |                Status HTTP                | Descrição / User Story                                   |
+| :------- | :-------------------- | :---------------------------------------: | :------------------------------------------------------- |
+| `POST`   | `/api/pecas`          |    `201 Created` / `400 Bad Request`      | **US01:** Cadastrar nova peça com categoria vinculada    |
+| `GET`    | `/api/pecas`          |                 `200 OK`                  | **US02:** Listar todas as peças cadastradas              |
+| `GET`    | `/api/pecas/{codigo}` |        `200 OK` / `404 Not Found`         | **US02:** Buscar peça pelo código identificador          |
+| `PUT`    | `/api/pecas/{codigo}` | `200 OK` / `400 Bad Request` / `404 Not Found` | **US03:** Atualizar dados, estoques e preços de uma peça |
+| `DELETE` | `/api/pecas/{codigo}` |     `204 No Content` / `404 Not Found`    | **US04:** Excluir registro de peça do catálogo           |
 
 ### Tabela de Serviços (`/api/servicos`)
 
-| Método   | Endpoint                 |            Status HTTP             | Descrição / User Story                              |
-| :------- | :----------------------- | :--------------------------------: | :-------------------------------------------------- |
-| `POST`   | `/api/servicos`          |           `201 Created`            | **US05:** Cadastrar novo serviço automotivo         |
-| `GET`    | `/api/servicos`          |              `200 OK`              | **US06:** Listar todos os serviços disponíveis      |
-| `GET`    | `/api/servicos/{codigo}` |     `200 OK` / `404 Not Found`     | **US06:** Buscar serviço por código identificador   |
-| `PUT`    | `/api/servicos/{codigo}` |     `200 OK` / `404 Not Found`     | **US07:** Atualizar tempo estimado e custo tabelado |
-| `DELETE` | `/api/servicos/{codigo}` | `204 No Content` / `404 Not Found` | **US08:** Excluir serviço do portfólio              |
+| Método   | Endpoint                 |                Status HTTP                | Descrição / User Story                              |
+| :------- | :----------------------- | :---------------------------------------: | :-------------------------------------------------- |
+| `POST`   | `/api/servicos`          |    `201 Created` / `400 Bad Request`      | **US05:** Cadastrar novo serviço automotivo         |
+| `GET`    | `/api/servicos`          |                 `200 OK`                  | **US06:** Listar todos os serviços disponíveis      |
+| `GET`    | `/api/servicos/{codigo}` |        `200 OK` / `404 Not Found`         | **US06:** Buscar serviço por código identificador   |
+| `PUT`    | `/api/servicos/{codigo}` | `200 OK` / `400 Bad Request` / `404 Not Found` | **US07:** Atualizar tempo estimado e custo tabelado |
+| `DELETE` | `/api/servicos/{codigo}` |     `204 No Content` / `404 Not Found`    | **US08:** Excluir serviço do portfólio              |
+
+### Pedidos de Peças (`/api/pedidos-pecas`)
+
+| Método | Endpoint                              |                Status HTTP                | Descrição                                  |
+| :----- | :------------------------------------ | :---------------------------------------: | :----------------------------------------- |
+| `POST` | `/api/pedidos-pecas`                  |    `201 Created` / `400 Bad Request`      | Criar novo pedido de peças                 |
+| `POST` | `/api/pedidos-pecas/{codigo}/itens`   | `200 OK` / `400 Bad Request` / `404 Not Found` | Adicionar peça e quantidade ao pedido      |
+| `PUT`  | `/api/pedidos-pecas/{codigo}/status`  | `200 OK` / `400 Bad Request` / `404 Not Found` | Atualizar status do pedido de peças        |
+
+### Ordens de Serviço (`/api/ordens-servico`)
+
+| Método | Endpoint                              |                Status HTTP                | Descrição                                  |
+| :----- | :------------------------------------ | :---------------------------------------: | :----------------------------------------- |
+| `POST` | `/api/ordens-servico`                 |    `201 Created` / `400 Bad Request`      | Abrir nova ordem de serviço                |
+| `PUT`  | `/api/ordens-servico/{codigo}/status` | `200 OK` / `400 Bad Request` / `404 Not Found` | Atualizar status da ordem de serviço       |
 
 ---
 
@@ -102,13 +112,36 @@ O ciclo de vida da sprint, o refinamento das User Stories e a esteira de Pull Re
 
 ### Pré-requisitos
 
-- Java JDK 21 instalado (versão configurada no Gradle).
-- Gradle Wrapper (incluso no projeto).
+- **Java JDK 21** instalado (versão configurada no Gradle).
+- **MySQL 8+** em execução localmente (ou via Docker).
+- **Gradle Wrapper** (incluso no repositório).
 
-### Comandos de Inicialização
+### Configuração do Banco e Inicialização
 
 1. Clonar o repositório oficial:
    ```bash
    git clone https://github.com/hellennverenaa/mecaniQA-api-sao-luiz.git
    cd mecaniQA-api-sao-luiz
    ```
+2. Iniciar o MySQL e executar [`sql/mecaniqa.sql`](sql/mecaniqa.sql) para criar o banco `mecaniqa` e suas cinco tabelas.
+   - **Somente se o banco já tiver sido criado anteriormente com a chave composta antiga**, execute uma vez [`sql/migracao-itens-pedido-peca.sql`](sql/migracao-itens-pedido-peca.sql). Não execute essa migração em instalações novas.
+3. Configurar as variáveis de ambiente (valores padrão em [`src/main/resources/application.properties`](src/main/resources/application.properties): `jdbc:mysql://localhost:3306/mecaniqa?...`, usuário `root` e senha vazia) e iniciar a aplicação:
+   ```bash
+   export DB_URL='jdbc:mysql://localhost:3306/mecaniqa?createDatabaseIfNotExist=true&useSSL=false&serverTimezone=America/Sao_Paulo'
+   export DB_USER='usuario_do_mysql'
+   export DB_PASSWORD='senha_local'
+   ./gradlew bootRun
+   ```
+   A API ficará disponível em `http://localhost:8080`.
+
+### Testes Automatizados
+
+Execute:
+```bash
+./gradlew test
+```
+No Windows:
+```powershell
+.\gradlew.bat test
+```
+O ambiente de testes usa banco H2 em memória no modo MySQL (configurado em [`src/test/resources/application.properties`](src/test/resources/application.properties)) e suporta testes de integração com MySQL via Testcontainers quando Docker estiver disponível.
