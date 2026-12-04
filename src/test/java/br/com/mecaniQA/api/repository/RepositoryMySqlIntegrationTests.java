@@ -1,7 +1,7 @@
 package br.com.mecaniQA.api.repository;
 
-import br.com.mecaniQA.api.database.ConexaoMySql;
 import br.com.mecaniQA.api.model.CategoriaPeca;
+import br.com.mecaniQA.api.model.ItemPedidoPeca;
 import br.com.mecaniQA.api.model.OrdemServico;
 import br.com.mecaniQA.api.model.Peca;
 import br.com.mecaniQA.api.model.PedidoPecas;
@@ -9,106 +9,115 @@ import br.com.mecaniQA.api.model.Servico;
 import br.com.mecaniQA.api.model.StatusOrdemServico;
 import br.com.mecaniQA.api.model.StatusPedidoPecas;
 import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.DockerClientFactory;
+import org.testcontainers.mysql.MySQLContainer;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.sql.Connection;
-import java.sql.Statement;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+@SpringBootTest
 class RepositoryMySqlIntegrationTests {
 
-    private static final String URL_MYSQL_TESTE =
-            "jdbc:tc:mysql:8.0.36:///mecaniqa?TC_DAEMON=true";
+    private static MySQLContainer mysql;
 
-    private final PecaRepository pecaRepository = PecaRepository.getInstance();
-    private final ServicoRepository servicoRepository = ServicoRepository.getInstance();
-    private final OrdemServicoRepository ordemRepository = OrdemServicoRepository.getInstance();
-    private final PedidoPecasRepository pedidoRepository = PedidoPecasRepository.getInstance();
+    @Autowired
+    private PecaRepository pecaRepository;
 
-    @BeforeAll
-    static void configurarBanco() throws Exception {
-        assumeTrue(
-                DockerClientFactory.instance().isDockerAvailable(),
-                "Docker não disponível; integração MySQL não executada"
-        );
+    @Autowired
+    private ServicoRepository servicoRepository;
 
-        System.setProperty("DB_URL", URL_MYSQL_TESTE);
-        System.setProperty("DB_USER", "test");
-        System.setProperty("DB_PASSWORD", "test");
+    @Autowired
+    private OrdemServicoRepository ordemRepository;
 
-        executarScriptSql(Path.of("sql", "mecaniqa.sql"));
-    }
+    @Autowired
+    private PedidoPecasRepository pedidoRepository;
 
-    @BeforeEach
-    void limparBanco() throws Exception {
-        try (Connection conexao = ConexaoMySql.abrir();
-             Statement statement = conexao.createStatement()) {
-            statement.executeUpdate("DELETE FROM itens_pedido_peca");
-            statement.executeUpdate("DELETE FROM pedidos_pecas");
-            statement.executeUpdate("DELETE FROM ordens_servico");
-            statement.executeUpdate("DELETE FROM servicos");
-            statement.executeUpdate("DELETE FROM pecas");
+    @DynamicPropertySource
+    static void configurarBanco(DynamicPropertyRegistry registry) {
+        if (DockerClientFactory.instance().isDockerAvailable()) {
+            mysql = new MySQLContainer("mysql:8.0.36")
+                    .withDatabaseName("mecaniqa")
+                    .withUsername("test")
+                    .withPassword("test");
+            mysql.start();
+
+            registry.add("spring.datasource.url", mysql::getJdbcUrl);
+            registry.add("spring.datasource.username", mysql::getUsername);
+            registry.add("spring.datasource.password", mysql::getPassword);
+            registry.add("spring.datasource.driver-class-name", mysql::getDriverClassName);
         }
     }
 
     @AfterAll
-    static void removerConfiguracao() {
-        System.clearProperty("DB_URL");
-        System.clearProperty("DB_USER");
-        System.clearProperty("DB_PASSWORD");
+    static void encerrarContainer() {
+        if (mysql != null && mysql.isRunning()) {
+            mysql.stop();
+        }
+    }
+
+    @BeforeEach
+    void limparBanco() {
+        pedidoRepository.deleteAll();
+        ordemRepository.deleteAll();
+        servicoRepository.deleteAll();
+        pecaRepository.deleteAll();
     }
 
     @Test
-    void deveExecutarCrudCompletoComMySqlReal() {
+    void deveExecutarCrudCompletoComSpringDataJpa() {
         LocalDateTime agora = LocalDateTime.of(2026, 10, 20, 9, 0);
 
-        Peca peca = new Peca(
+        Peca peca = pecaRepository.save(new Peca(
                 null, "Pastilha de freio", "7890000000013", "MecaniQA", 10,
                 55.0, 89.9, CategoriaPeca.FREIOS, "M", "Cinza", agora, agora
-        );
-        pecaRepository.save(peca);
+        ));
         assertThat(peca.getCodigo()).isNotNull();
         assertThat(pecaRepository.findById(peca.getCodigo())).isPresent();
         peca.setQuantidadeEstoque(25);
-        pecaRepository.update(peca);
+        pecaRepository.save(peca);
         assertThat(pecaRepository.findById(peca.getCodigo()).orElseThrow().getQuantidadeEstoque())
                 .isEqualTo(25);
 
-        Servico servico = new Servico(null, "Troca de pastilhas", 60, 150.0, agora, agora);
-        servicoRepository.save(servico);
-        assertThat(servicoRepository.findAll()).hasSize(1);
+        Servico servico = servicoRepository.save(
+                new Servico(null, "Troca de pastilhas", 60, 150.0, agora, agora)
+        );
+        assertThat(servicoRepository.findAllByOrderByCodigoAsc()).hasSize(1);
         servico.setCustoTabelado(175.0);
-        servicoRepository.update(servico);
+        servicoRepository.save(servico);
         assertThat(servicoRepository.findById(servico.getCodigo()).orElseThrow().getCustoTabelado())
                 .isEqualTo(175.0);
 
-        OrdemServico ordem = OrdemServico.builder()
+        OrdemServico ordem = ordemRepository.save(OrdemServico.builder()
                 .status(StatusOrdemServico.ABERTO)
-                .build();
-        ordemRepository.save(ordem);
+                .build());
         ordem.setStatus(StatusOrdemServico.EM_EXECUCAO);
-        ordemRepository.update(ordem);
+        ordemRepository.save(ordem);
         assertThat(ordemRepository.findById(ordem.getCodigo()).orElseThrow().getStatus())
                 .isEqualTo(StatusOrdemServico.EM_EXECUCAO);
 
-        PedidoPecas pedido = new PedidoPecas(null, StatusPedidoPecas.ORCANDO, new java.util.ArrayList<>());
-        pedidoRepository.save(pedido);
-        pedidoRepository.adicionarItem(pedido.getCodigo(), peca.getCodigo(), 2);
-        PedidoPecas pedidoPersistido = pedidoRepository.findById(pedido.getCodigo()).orElseThrow();
+        PedidoPecas pedido = pedidoRepository.save(
+                new PedidoPecas(null, StatusPedidoPecas.ORCANDO, new ArrayList<>())
+        );
+        PedidoPecas pedidoParaItem = pedidoRepository.findByIdWithItens(pedido.getCodigo()).orElseThrow();
+        pedidoParaItem.adicionarItem(new ItemPedidoPeca(pedidoParaItem, peca, 2));
+        pedidoRepository.saveAndFlush(pedidoParaItem);
+
+        PedidoPecas pedidoPersistido = pedidoRepository.findByIdWithItens(pedido.getCodigo()).orElseThrow();
         assertThat(pedidoPersistido.getItens()).hasSize(1);
         assertThat(pedidoPersistido.getItens().getFirst().getQuantidade()).isEqualTo(2);
+        assertThat(pedidoPersistido.getItens().getFirst().getPeca().getCodigo()).isEqualTo(peca.getCodigo());
 
         pedidoPersistido.setStatus(StatusPedidoPecas.PAGO_FATURADO);
-        pedidoRepository.update(pedidoPersistido);
-        assertThat(pedidoRepository.findById(pedido.getCodigo()).orElseThrow().getStatus())
+        pedidoRepository.save(pedidoPersistido);
+        assertThat(pedidoRepository.findByIdWithItens(pedido.getCodigo()).orElseThrow().getStatus())
                 .isEqualTo(StatusPedidoPecas.PAGO_FATURADO);
 
         pedidoRepository.deleteById(pedido.getCodigo());
@@ -120,21 +129,5 @@ class RepositoryMySqlIntegrationTests {
         assertThat(ordemRepository.existsById(ordem.getCodigo())).isFalse();
         assertThat(servicoRepository.existsById(servico.getCodigo())).isFalse();
         assertThat(pecaRepository.existsById(peca.getCodigo())).isFalse();
-    }
-
-    private static void executarScriptSql(Path caminho) throws Exception {
-        String script = Files.readString(caminho);
-        try (Connection conexao = ConexaoMySql.abrir();
-             Statement statement = conexao.createStatement()) {
-            for (String comando : script.split(";")) {
-                String sql = comando.lines()
-                        .filter(linha -> !linha.stripLeading().startsWith("--"))
-                        .reduce("", (acumulado, linha) -> acumulado + "\n" + linha)
-                        .trim();
-                if (!sql.isBlank()) {
-                    statement.execute(sql);
-                }
-            }
-        }
     }
 }
