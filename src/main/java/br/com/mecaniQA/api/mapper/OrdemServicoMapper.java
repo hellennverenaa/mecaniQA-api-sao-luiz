@@ -3,20 +3,19 @@ package br.com.mecaniQA.api.mapper;
 import br.com.mecaniQA.api.dto.OrdemServicoRequestDTO;
 import br.com.mecaniQA.api.dto.OrdemServicoResponseDTO;
 import br.com.mecaniQA.api.model.OrdemServico;
+import org.springframework.stereotype.Component;
 
-public final class OrdemServicoMapper {
+@Component
+public class OrdemServicoMapper {
 
-    private OrdemServicoMapper() {
-    }
-
-    public static OrdemServico toModel(Long codigo, OrdemServicoRequestDTO dto) {
+    public OrdemServico toModel(Long codigo, OrdemServicoRequestDTO dto) {
         return OrdemServico.builder()
                 .codigo(codigo)
                 .status(dto.getStatus())
                 .build();
     }
 
-    public static OrdemServicoResponseDTO toResponse(OrdemServico ordemServico) {
+    public OrdemServicoResponseDTO toResponse(OrdemServico ordemServico) {
         return new OrdemServicoResponseDTO(
                 ordemServico.getCodigo(),
                 ordemServico.getStatus()
