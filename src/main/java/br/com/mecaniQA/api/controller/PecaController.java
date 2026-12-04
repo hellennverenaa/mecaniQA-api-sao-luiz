@@ -2,8 +2,6 @@ package br.com.mecaniQA.api.controller;
 
 import br.com.mecaniQA.api.dto.PecaRequestDTO;
 import br.com.mecaniQA.api.dto.PecaResponseDTO;
-import br.com.mecaniQA.api.exception.DadosInvalidosException;
-import br.com.mecaniQA.api.exception.RecursoNaoEncontradoException;
 import br.com.mecaniQA.api.service.PecaService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -22,15 +20,15 @@ import java.util.List;
 @RequestMapping("/api/pecas")
 public class PecaController {
 
-    private final PecaService pecaService = new PecaService();
+    private final PecaService pecaService;
+
+    public PecaController(PecaService pecaService) {
+        this.pecaService = pecaService;
+    }
 
     @PostMapping
     public ResponseEntity<PecaResponseDTO> cadastrar(@RequestBody PecaRequestDTO dto) {
-        try {
-            return ResponseEntity.status(HttpStatus.CREATED).body(pecaService.cadastrar(dto));
-        } catch (DadosInvalidosException e) {
-            return ResponseEntity.badRequest().build();
-        }
+        return ResponseEntity.status(HttpStatus.CREATED).body(pecaService.cadastrar(dto));
     }
 
     @GetMapping
@@ -40,32 +38,18 @@ public class PecaController {
 
     @GetMapping("/{codigo}")
     public ResponseEntity<PecaResponseDTO> buscarPorCodigo(@PathVariable("codigo") Long codigo) {
-        try {
-            return ResponseEntity.ok(pecaService.buscarPorCodigo(codigo));
-        } catch (RecursoNaoEncontradoException e) {
-            return ResponseEntity.notFound().build();
-        }
+        return ResponseEntity.ok(pecaService.buscarPorCodigo(codigo));
     }
 
     @PutMapping("/{codigo}")
     public ResponseEntity<PecaResponseDTO> atualizar(@PathVariable("codigo") Long codigo,
                                                      @RequestBody PecaRequestDTO dto) {
-        try {
-            return ResponseEntity.ok(pecaService.atualizar(codigo, dto));
-        } catch (DadosInvalidosException e) {
-            return ResponseEntity.badRequest().build();
-        } catch (RecursoNaoEncontradoException e) {
-            return ResponseEntity.notFound().build();
-        }
+        return ResponseEntity.ok(pecaService.atualizar(codigo, dto));
     }
 
     @DeleteMapping("/{codigo}")
     public ResponseEntity<Void> excluir(@PathVariable("codigo") Long codigo) {
-        try {
-            pecaService.excluir(codigo);
-            return ResponseEntity.noContent().build();
-        } catch (RecursoNaoEncontradoException e) {
-            return ResponseEntity.notFound().build();
-        }
+        pecaService.excluir(codigo);
+        return ResponseEntity.noContent().build();
     }
 }

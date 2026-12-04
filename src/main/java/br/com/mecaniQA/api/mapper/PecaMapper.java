@@ -3,15 +3,14 @@ package br.com.mecaniQA.api.mapper;
 import br.com.mecaniQA.api.dto.PecaRequestDTO;
 import br.com.mecaniQA.api.dto.PecaResponseDTO;
 import br.com.mecaniQA.api.model.Peca;
+import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
 
-public final class PecaMapper {
+@Component
+public class PecaMapper {
 
-    private PecaMapper() {
-    }
-
-    public static Peca toModel(Long codigo, PecaRequestDTO dto, LocalDateTime agora) {
+    public Peca toModel(Long codigo, PecaRequestDTO dto, LocalDateTime agora) {
         return new Peca(
                 codigo,
                 dto.getNome(),
@@ -28,7 +27,7 @@ public final class PecaMapper {
         );
     }
 
-    public static PecaResponseDTO toResponse(Peca peca) {
+    public PecaResponseDTO toResponse(Peca peca) {
         return new PecaResponseDTO(
                 peca.getCodigo(),
                 peca.getNome(),

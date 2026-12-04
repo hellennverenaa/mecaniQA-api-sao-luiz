@@ -7,30 +7,41 @@ import br.com.mecaniQA.api.exception.RecursoNaoEncontradoException;
 import br.com.mecaniQA.api.mapper.PecaMapper;
 import br.com.mecaniQA.api.model.Peca;
 import br.com.mecaniQA.api.repository.PecaRepository;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
 
+@Service
 public class PecaService {
 
-    private final PecaRepository repository = PecaRepository.getInstance();
+    private final PecaRepository repository;
+    private final PecaMapper mapper;
 
+    public PecaService(PecaRepository repository, PecaMapper mapper) {
+        this.repository = repository;
+        this.mapper = mapper;
+    }
+
+    @Transactional
     public PecaResponseDTO cadastrar(PecaRequestDTO dto) {
         validar(dto);
-        Peca peca = PecaMapper.toModel(null, dto, LocalDateTime.now());
-        return PecaMapper.toResponse(repository.save(peca));
+        Peca peca = mapper.toModel(null, dto, LocalDateTime.now());
+        return mapper.toResponse(repository.save(peca));
     }
 
     public List<PecaResponseDTO> listar() {
-        return repository.findAll().stream().map(PecaMapper::toResponse).toList();
+        return repository.findAllByOrderByCodigoAsc().stream().map(mapper::toResponse).toList();
     }
 
     public PecaResponseDTO buscarPorCodigo(Long codigo) {
         Peca peca = repository.findById(codigo)
                 .orElseThrow(() -> new RecursoNaoEncontradoException("Peça não encontrada"));
-        return PecaMapper.toResponse(peca);
+        return mapper.toResponse(peca);
     }
 
+    @Transactional
     public PecaResponseDTO atualizar(Long codigo, PecaRequestDTO dto) {
         validar(dto);
         Peca peca = repository.findById(codigo)
@@ -47,9 +58,10 @@ public class PecaService {
         peca.setCor(dto.getCor());
         peca.setDataAtualizacao(LocalDateTime.now());
 
-        return PecaMapper.toResponse(repository.update(peca));
+        return mapper.toResponse(repository.save(peca));
     }
 
+    @Transactional
     public void excluir(Long codigo) {
         if (!repository.existsById(codigo)) {
             throw new RecursoNaoEncontradoException("Peça não encontrada");

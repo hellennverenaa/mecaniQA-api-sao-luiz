@@ -1,20 +1,57 @@
 package br.com.mecaniQA.api.model;
 
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+
 import java.time.LocalDateTime;
 
+@Entity
+@Table(name = "pecas")
 public class Peca {
 
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "codigo")
     private Long codigo;
+
+    @Column(name = "nome", length = 255)
     private String nome;
+
+    @Column(name = "codigo_barras", nullable = false, length = 255)
     private String codigoBarras;
+
+    @Column(name = "fornecedor_marca", nullable = false, length = 255)
     private String fornecedorMarca;
+
+    @Column(name = "quantidade_estoque", nullable = false)
     private Integer quantidadeEstoque;
+
+    @Column(name = "preco_custo", nullable = false)
     private Double precoCusto;
+
+    @Column(name = "preco_venda", nullable = false)
     private Double precoVenda;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "categoria", nullable = false, length = 50)
     private CategoriaPeca categoria;
+
+    @Column(name = "tamanho", length = 255)
     private String tamanho;
+
+    @Column(name = "cor", length = 255)
     private String cor;
+
+    @Column(name = "data_cadastro", nullable = false)
     private LocalDateTime dataCadastro;
+
+    @Column(name = "data_atualizacao", nullable = false)
     private LocalDateTime dataAtualizacao;
 
     public Peca() {
